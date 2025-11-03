@@ -20,6 +20,7 @@ class int2048;
 // Forward declare friend functions
 int2048 add(int2048 a, const int2048 &b);
 int2048 minus(int2048 a, const int2048 &b);
+int2048 karatsuba(const int2048 &a, const int2048 &b);
 
 // Use base 10^9 for efficient storage and operations
 const int BASE = 1000000000;
@@ -235,6 +236,7 @@ public:
         return sjtu::minus(a, b);
     }
 
+    friend int2048 karatsuba(const int2048 &a, const int2048 &b);
     friend int2048 operator*(int2048 a, const int2048 &b);
     friend int2048 operator/(int2048 a, const int2048 &b);
     friend int2048 operator%(int2048 a, const int2048 &b);
@@ -322,21 +324,107 @@ inline int2048 minus(int2048 a, const int2048 &b) {
     return add(a, negB);
 }
 
-inline int2048 operator*(int2048 a, const int2048 &b) {
+// Helper for Karatsuba multiplication (assumes both inputs are positive)
+inline int2048 karatsuba(const int2048 &a, const int2048 &b) {
+    // Use standard multiplication for small numbers
+    const size_t KARATSUBA_THRESHOLD = 64;
+
+    if (a.digits.size() <= KARATSUBA_THRESHOLD || b.digits.size() <= KARATSUBA_THRESHOLD) {
+        int2048 result;
+        result.negative = false;
+        result.digits.resize(a.digits.size() + b.digits.size(), 0);
+
+        for (size_t i = 0; i < a.digits.size(); ++i) {
+            long long carry = 0;
+            for (size_t j = 0; j < b.digits.size() || carry; ++j) {
+                long long cur = result.digits[i + j] +
+                               (long long)a.digits[i] * (j < b.digits.size() ? b.digits[j] : 0) + carry;
+                result.digits[i + j] = cur % BASE;
+                carry = cur / BASE;
+            }
+        }
+
+        result.normalize();
+        return result;
+    }
+
+    // Karatsuba algorithm
+    size_t n = std::max(a.digits.size(), b.digits.size());
+    size_t half = (n + 1) / 2;
+
+    // Split a and b
+    int2048 a_low, a_high, b_low, b_high;
+    a_low.negative = false;
+    a_high.negative = false;
+    b_low.negative = false;
+    b_high.negative = false;
+
+    a_low.digits = std::vector<int>(a.digits.begin(), a.digits.begin() + std::min(half, a.digits.size()));
+    if (a.digits.size() > half) {
+        a_high.digits = std::vector<int>(a.digits.begin() + half, a.digits.end());
+    } else {
+        a_high.digits.push_back(0);
+    }
+
+    b_low.digits = std::vector<int>(b.digits.begin(), b.digits.begin() + std::min(half, b.digits.size()));
+    if (b.digits.size() > half) {
+        b_high.digits = std::vector<int>(b.digits.begin() + half, b.digits.end());
+    } else {
+        b_high.digits.push_back(0);
+    }
+
+    // Three recursive multiplications
+    int2048 z0 = karatsuba(a_low, b_low);
+    int2048 z2 = karatsuba(a_high, b_high);
+    int2048 z1 = karatsuba(a_low + a_high, b_low + b_high) - z2 - z0;
+
+    // Combine results: z2 * BASE^(2*half) + z1 * BASE^half + z0
     int2048 result;
-    result.negative = (a.negative != b.negative);
+    result.negative = false;
     result.digits.resize(a.digits.size() + b.digits.size(), 0);
 
-    for (size_t i = 0; i < a.digits.size(); ++i) {
-        long long carry = 0;
-        for (size_t j = 0; j < b.digits.size() || carry; ++j) {
-            long long cur = result.digits[i + j] +
-                           (long long)a.digits[i] * (j < b.digits.size() ? b.digits[j] : 0) + carry;
-            result.digits[i + j] = cur % BASE;
-            carry = cur / BASE;
+    // Add z0
+    for (size_t i = 0; i < z0.digits.size(); ++i) {
+        result.digits[i] += z0.digits[i];
+    }
+
+    // Add z1 * BASE^half
+    for (size_t i = 0; i < z1.digits.size(); ++i) {
+        size_t pos = i + half;
+        if (pos < result.digits.size()) {
+            result.digits[pos] += z1.digits[i];
         }
     }
 
+    // Add z2 * BASE^(2*half)
+    for (size_t i = 0; i < z2.digits.size(); ++i) {
+        size_t pos = i + 2 * half;
+        if (pos < result.digits.size()) {
+            result.digits[pos] += z2.digits[i];
+        }
+    }
+
+    // Normalize carries
+    for (size_t i = 0; i < result.digits.size(); ++i) {
+        if (result.digits[i] >= BASE || result.digits[i] < 0) {
+            long long val = result.digits[i];
+            result.digits[i] = ((val % BASE) + BASE) % BASE;
+            long long carry = (val - result.digits[i]) / BASE;
+            if (i + 1 < result.digits.size()) {
+                result.digits[i + 1] += carry;
+            } else if (carry > 0) {
+                result.digits.push_back(carry);
+            }
+        }
+    }
+
+    result.normalize();
+    return result;
+}
+
+inline int2048 operator*(int2048 a, const int2048 &b) {
+    int2048 result = karatsuba(a, b);
+    result.negative = (a.negative != b.negative);
     result.normalize();
     return result;
 }
