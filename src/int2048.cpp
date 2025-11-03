@@ -1,7 +1,8 @@
-#include "int2048.h"
+#include "include/int2048.h"
 
 namespace sjtu {
 
-int2048::int2048() {}
+// This file is intentionally mostly empty
+// All implementation is in the header file for easier OJ submission
 
 } // namespace sjtu
